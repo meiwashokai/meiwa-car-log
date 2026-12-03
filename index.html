@@ -117,6 +117,9 @@ main.no-action{padding-bottom:calc(90px + env(safe-area-inset-bottom,0px))}
 .car[aria-pressed="true"]{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent) inset}
 /* 車種名はスマホでひと目で読めるよう大きく（画面幅に合わせて26〜32px） */
 .car-name{font-family:var(--f-head);font-weight:900;font-size:clamp(26px,7.6vw,32px);line-height:1.2;letter-spacing:.02em;min-width:0;overflow-wrap:anywhere}
+/* 保管場所（本社・工場駐車場など）。ナンバーの横に小さく出す */
+.place{display:inline-flex;align-items:center;gap:4px;font-size:13px;font-weight:700;color:var(--ink);background:var(--note-bg);border-radius:6px;padding:2px 8px;white-space:nowrap}
+.place::before{content:"P";display:inline-grid;place-items:center;width:16px;height:16px;border-radius:3px;background:var(--accent);color:#fff;font-size:11px;font-weight:900}
 .car-meta{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;font-size:14px;color:var(--muted)}
 .plate{display:inline-block;background:var(--plate-bg);color:var(--plate-fg);border:2px solid var(--plate-fg);border-radius:4px;
   padding:1px 8px;font-weight:700;font-size:14px;letter-spacing:.06em;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -390,11 +393,11 @@ tr:last-child td{border-bottom:0}
   </div>
 </div>
 
-<script src="config.js?v=2026.11.04-1"></script>
+<script src="config.js?v=2026.12.03-1"></script>
 <script>
 (() => {
   // 画面を更新したら APP_VERSION と version.json の両方を書き換える（スマホが自動で新しい版に切り替わる）
-  const APP_VERSION = '2026.11.04-1';
+  const APP_VERSION = '2026.12.03-1';
   const CFG = window.CAR_LOG_CONFIG || {};
   const POLL_MS = 20000;
 
@@ -682,7 +685,7 @@ tr:last-child td{border-bottom:0}
         : (st?.lastReturnMs ? `<span>最終返却 <span class="num">${fMD.format(st.lastReturnMs)} ${hm(st.lastReturnMs)}</span></span>` : '');
       return `<button class="car${st?.inUse ? ' in-use' : ''}${mine ? ' mine' : ''}" data-car="${esc(c.id)}" aria-pressed="${c.id === S.carSel}">
         <span class="car-name">${esc(c.name)}</span>${pill}
-        <span class="car-meta">${c.plate ? `<span class="plate">${esc(c.plate)}</span>` : ''}${meta}</span>${carNotes(c)}
+        <span class="car-meta">${c.plate ? `<span class="plate">${esc(c.plate)}</span>` : ''}${c.place ? `<span class="place">${esc(c.place)}</span>` : ''}${meta}</span>${carNotes(c)}
       </button>`;
     }).join('');
   }
