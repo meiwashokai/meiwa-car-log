@@ -492,11 +492,11 @@ function syncKintone() {
     (missing.length ? '\n車番が kintone に見つからない車：' + missing.join('、') : ''));
 }
 
-// syncKintone を1時間ごとに自動で動かす（エディタから一度だけ実行する。何度実行しても1つだけ）
+// syncKintone を10分ごとに自動で動かす（エディタから一度だけ実行する。何度実行しても1つだけ）
 function installKintoneTrigger() {
   ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'syncKintone').forEach(t => ScriptApp.deleteTrigger(t));
-  ScriptApp.newTrigger('syncKintone').timeBased().everyHours(1).create();
-  Logger.log('1時間ごとに kintone から書き写す設定をしました');
+  ScriptApp.newTrigger('syncKintone').timeBased().everyMinutes(10).create();
+  Logger.log('10分ごとに kintone から書き写す設定をしました');
 }
 
 // スマホを本人専用にした記録を残す（わざと他人の名前で登録した場合も後から確認できる）
