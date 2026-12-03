@@ -24,10 +24,13 @@ const DEVICE_HEADERS = ['登録日時', '名前', '端末ID', '端末の種類']
 // 車両シートの列。C〜E列はカードに表示する予定・お知らせ（空欄なら表示しない）
 // F列「給油メモ」は返却時の「ガソリン少なめ」でアプリが書き込む（管理者が消してもよい）
 // H列「納車予定日」に日付を入れると、その日になるまでは「納車予定」と表示するだけで使用・予約はできない
-const CAR_HEADERS = ['車種', 'ナンバー', '点検予定日', '車検予定', 'お知らせ', '給油メモ', 'オイルランプ', '納車予定日'];
+// I列「保管場所」はカードに表示する。kintone とつないでいれば、D列「車検予定」と I列は kintone から自動で書き写される
+const CAR_HEADERS = ['車種', 'ナンバー', '点検予定日', '車検予定', 'お知らせ', '給油メモ', 'オイルランプ', '納車予定日', '保管場所'];
+const CAR_SHAKEN_COL = 4;
 const CAR_FUEL_COL = 6;
 const CAR_OIL_COL = 7;
 const CAR_FROM_COL = 8;
+const CAR_PLACE_COL = 9;
 const LOG_HEADERS = ['ID', '日付', '車両', 'ナンバー', '使用者', '使用開始', '返却', '使用時間(分)', '返却者', '開始ms', '返却ms', 'ガソリン少なめ', 'オイルランプ点灯'];
 // ログシートの列番号（1始まり）
 const COL = { id: 1, date: 2, car: 3, plate: 4, user: 5, start: 6, end: 7, minutes: 8, returnedBy: 9, startMs: 10, endMs: 11, fuelLow: 12, oilLamp: 13 };
@@ -189,7 +192,8 @@ function readCars_() {
       inspect: toYMD_(r[2]), shaken: toShaken_(r[3]), note: String(r[4] || '').trim(),
       fuel: String(r[CAR_FUEL_COL - 1] || '').trim(),
       oil: String(r[CAR_OIL_COL - 1] || '').trim(),
-      from: toYMD_(r[CAR_FROM_COL - 1])
+      from: toYMD_(r[CAR_FROM_COL - 1]),
+      place: String(r[CAR_PLACE_COL - 1] || '').trim()
     }))
     .filter(c => c.id && !seen[c.id] && (seen[c.id] = true));
 }
@@ -438,6 +442,61 @@ function setCarCell_(carId, col, memo) {
   for (let i = 0; i < ids.length; i++) {
     if (String(ids[i][0]).trim() === carId) { sh.getRange(i + 2, col).setValue(memo); return; }
   }
+}
+
+// ===== kintone の社有車管理アプリから書き写す =====
+// スクリプト プロパティに KINTONE_DOMAIN（例 xxxx.cybozu.com）・KINTONE_APP_ID（アプリの番号）・
+// KINTONE_TOKEN（「レコード閲覧」だけの APIトークン）を入れておく。トークンはここに書かない
+// 車番で突き合わせ、車検満了日 → D列、保管場所 → I列 に書く。kintone 側が空欄の項目は書き換えない
+const KINTONE_FIELDS = { plate: '車番', shaken: '車検満了日', place: '保管場所' };
+
+// 全角・半角や空白の違いをそろえる（「大阪５０４に２２４０」と「大阪504に2240」を同じとみなす）
+function normPlate_(s) { return String(s || '').normalize('NFKC').replace(/\s+/g, ''); }
+
+function syncKintone() {
+  const props = PropertiesService.getScriptProperties();
+  const domain = String(props.getProperty('KINTONE_DOMAIN') || '').replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+  const app = props.getProperty('KINTONE_APP_ID'), token = props.getProperty('KINTONE_TOKEN');
+  if (!domain || !app || !token) throw new Error('スクリプト プロパティに KINTONE_DOMAIN・KINTONE_APP_ID・KINTONE_TOKEN を入れてください');
+  const q = 'app=' + encodeURIComponent(app) + '&query=' + encodeURIComponent('limit 500') +
+    Object.keys(KINTONE_FIELDS).map((k, i) => '&fields[' + i + ']=' + encodeURIComponent(KINTONE_FIELDS[k])).join('');
+  const res = UrlFetchApp.fetch('https://' + domain + '/k/v1/records.json?' + q,
+    { headers: { 'X-Cybozu-API-Token': token }, muteHttpExceptions: true });
+  if (res.getResponseCode() !== 200) throw new Error('kintone から読めませんでした（' + res.getResponseCode() + '）：' + res.getContentText().slice(0, 300));
+  const byPlate = {};
+  JSON.parse(res.getContentText()).records.forEach(r => {
+    const v = k => (r[KINTONE_FIELDS[k]] && r[KINTONE_FIELDS[k]].value) || '';
+    const p = normPlate_(v('plate'));
+    if (p) byPlate[p] = { shaken: v('shaken'), place: v('place') };
+  });
+
+  const sh = sheet_(SHEET.cars);
+  const n = sh.getLastRow() - 1;
+  const done = [], missing = [];
+  if (n > 0) {
+    const rows = sh.getRange(2, 1, n, CAR_HEADERS.length).getValues();
+    rows.forEach((r, i) => {
+      if (!String(r[0]).trim()) return;
+      const k = byPlate[normPlate_(r[1])];
+      if (!k) { missing.push(String(r[0]).trim()); return; }
+      if (k.shaken && toShaken_(r[CAR_SHAKEN_COL - 1]) !== k.shaken) {
+        sh.getRange(i + 2, CAR_SHAKEN_COL).setValue(Utilities.parseDate(k.shaken, 'Asia/Tokyo', 'yyyy-MM-dd')).setNumberFormat('yyyy/mm/dd');
+      }
+      if (k.place && String(r[CAR_PLACE_COL - 1] || '').trim() !== k.place) sh.getRange(i + 2, CAR_PLACE_COL).setValue(k.place);
+      done.push(String(r[0]).trim());
+    });
+  }
+  // 次にアプリを開いたとき、書き写した内容が出るようにする
+  CacheService.getScriptCache().remove('state');
+  Logger.log('kintone から書き写しました：' + (done.join('、') || 'なし') +
+    (missing.length ? '\n車番が kintone に見つからない車：' + missing.join('、') : ''));
+}
+
+// syncKintone を1時間ごとに自動で動かす（エディタから一度だけ実行する。何度実行しても1つだけ）
+function installKintoneTrigger() {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'syncKintone').forEach(t => ScriptApp.deleteTrigger(t));
+  ScriptApp.newTrigger('syncKintone').timeBased().everyHours(1).create();
+  Logger.log('1時間ごとに kintone から書き写す設定をしました');
 }
 
 // スマホを本人専用にした記録を残す（わざと他人の名前で登録した場合も後から確認できる）
